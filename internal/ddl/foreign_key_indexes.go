@@ -36,6 +36,7 @@ func GenerateForeignKeyIndexes(cfg *config.MigrationConfig) (statements []string
 		ids   map[string]string
 	}
 	var perTable []tableFKs
+	resolveTable := foreignKeyTableResolver(cfg)
 	for _, table := range tableNames {
 		tc := cfg.Tables[table]
 		if !tc.Include {
@@ -45,6 +46,7 @@ func GenerateForeignKeyIndexes(cfg *config.MigrationConfig) (statements []string
 
 		valid := make([]config.ForeignKey, 0, len(tc.ForeignKeys))
 		for _, fk := range tc.ForeignKeys {
+			fk.RefTable = resolveTable(fk.RefTable)
 			if invalidForeignKeyReason(cfg, table, included, fk) != "" {
 				continue
 			}

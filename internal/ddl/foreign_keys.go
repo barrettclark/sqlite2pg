@@ -29,6 +29,7 @@ func GenerateForeignKeyConstraints(cfg *config.MigrationConfig) (statements []st
 	// table itself must both name the same disambiguated relation CREATE
 	// TABLE created, not the raw source table name.
 	pgTableNames := PostgresTableNames(cfg)
+	resolveTable := foreignKeyTableResolver(cfg)
 
 	for _, table := range tableNames {
 		tc := cfg.Tables[table]
@@ -39,6 +40,7 @@ func GenerateForeignKeyConstraints(cfg *config.MigrationConfig) (statements []st
 
 		valid := make([]config.ForeignKey, 0, len(tc.ForeignKeys))
 		for _, fk := range tc.ForeignKeys {
+			fk.RefTable = resolveTable(fk.RefTable)
 			if reason := invalidForeignKeyReason(cfg, table, included, fk); reason != "" {
 				skipped = append(skipped, reason)
 				continue
@@ -52,6 +54,37 @@ func GenerateForeignKeyConstraints(cfg *config.MigrationConfig) (statements []st
 		}
 	}
 	return statements, skipped
+}
+
+// PRAGMA foreign_key_list returns the spelling in REFERENCES, which can
+// differ from CREATE TABLE. SQLite compares identifiers ignoring ASCII case.
+func foreignKeyTableResolver(cfg *config.MigrationConfig) func(string) string {
+	fold := func(name string) string {
+		return strings.Map(func(r rune) rune {
+			if 'A' <= r && r <= 'Z' {
+				return r + ('a' - 'A')
+			}
+			return r
+		}, name)
+	}
+	names := make(map[string]string, len(cfg.Tables))
+	for name := range cfg.Tables {
+		key := fold(name)
+		if _, exists := names[key]; exists {
+			// A hand-edited config can be ambiguous. Require an exact match.
+			names[key] = ""
+		} else {
+			names[key] = name
+		}
+	}
+	return func(ref string) string {
+		if _, exact := cfg.Tables[ref]; !exact {
+			if name := names[fold(ref)]; name != "" {
+				return name
+			}
+		}
+		return ref
+	}
 }
 
 // foreignKeyConstraintNames returns the "fk_<table>_<columns>" constraint

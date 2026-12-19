@@ -52,6 +52,46 @@ func TestGenerateForeignKeyConstraints_EmitsAlterTableForAValidForeignKey(t *tes
 	}
 }
 
+func TestForeignKeyTableCase(t *testing.T) {
+	parent := config.TableConfig{
+		Include: true, ColumnOrder: []string{"id"},
+		Columns: map[string]config.ColumnConfig{"id": {TargetType: "integer"}},
+	}
+	for _, tt := range []struct {
+		ref  string
+		want string
+	}{
+		{"PARENT", "PARENT"},
+		{"parent", ""}, // ambiguous in a hand-edited config
+		{"ÄLBUMS", "Älbums"},
+		{"älbums", ""}, // SQLite folds ASCII only
+		{"EXCLUDED", ""},
+	} {
+		t.Run(tt.ref, func(t *testing.T) {
+			cfg := &config.MigrationConfig{Tables: map[string]config.TableConfig{
+				"PARENT": parent, "Parent": parent, "Älbums": parent, "excluded": {},
+				"child": {
+					Include: true, ColumnOrder: []string{"ref"},
+					Columns:     map[string]config.ColumnConfig{"ref": {TargetType: "integer"}},
+					ForeignKeys: []config.ForeignKey{{Columns: []string{"ref"}, RefTable: tt.ref, RefColumns: []string{"id"}}},
+				},
+			}}
+			statements, skipped := GenerateForeignKeyConstraints(cfg)
+			indexes := GenerateForeignKeyIndexes(cfg)
+			if tt.want == "" {
+				if len(skipped) != 1 || len(statements) != 0 || len(indexes) != 0 {
+					t.Errorf("expected a skipped key, got %v, %v, %v", statements, skipped, indexes)
+				}
+				return
+			}
+			if len(skipped) != 0 || len(statements) != 1 || len(indexes) != 1 ||
+				!strings.Contains(statements[0], `REFERENCES "`+tt.want+`" ("id")`) {
+				t.Errorf("constraints = %v, skipped = %v, indexes = %v", statements, skipped, indexes)
+			}
+		})
+	}
+}
+
 func TestGenerateForeignKeyConstraints_EmitsCompositeForeignKey(t *testing.T) {
 	cfg := &config.MigrationConfig{
 		Tables: map[string]config.TableConfig{

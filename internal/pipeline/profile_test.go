@@ -3,10 +3,12 @@ package pipeline
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
 
+	"sqlite2pg/internal/ddl"
 	_ "sqlite2pg/internal/profiler/heuristics" // self-registers into profiler.Default
 )
 
@@ -22,6 +24,29 @@ func openTestDB(t *testing.T, ddl string) (*sql.DB, string) {
 		t.Fatalf("exec ddl: %v", err)
 	}
 	return db, path
+}
+
+func TestProfileDatabase_ForeignKeyTableCase(t *testing.T) {
+	db, path := openTestDB(t, `
+		CREATE TABLE Artists (ArtistId INTEGER PRIMARY KEY);
+		CREATE TABLE albums (AlbumId INTEGER PRIMARY KEY, ArtistId INTEGER REFERENCES aRtIsTs(ArtistId));
+	`)
+	result, err := ProfileDatabase(db, path, 500, 0.9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := result.Config
+	statements, skipped := ddl.GenerateForeignKeyConstraints(cfg)
+	if len(skipped) != 0 || len(statements) != 1 || !strings.Contains(statements[0], `REFERENCES "Artists" ("ArtistId")`) {
+		t.Errorf("constraints = %v, skipped = %v", statements, skipped)
+	}
+	indexes := ddl.GenerateForeignKeyIndexes(cfg)
+	if len(indexes) != 1 || !strings.Contains(indexes[0], `ON "albums" ("ArtistId")`) {
+		t.Errorf("indexes = %v", indexes)
+	}
+	if fks := cfg.Tables["albums"].ForeignKeys; len(fks) != 1 || fks[0].RefTable != "aRtIsTs" {
+		t.Errorf("unexpected source foreign keys: %+v", fks)
+	}
 }
 
 func TestProfileDatabase_AutoResolvesUnambiguousColumns(t *testing.T) {
