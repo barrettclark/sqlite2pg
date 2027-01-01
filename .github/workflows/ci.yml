@@ -26,7 +26,7 @@ jobs:
 
       - name: Lint
         # golangci-lint runs govet among others; no separate vet step.
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.13.2
 
